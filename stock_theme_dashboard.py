@@ -6908,6 +6908,7 @@ with tab9:
                 mc_color = "#ff8a80" if "悪化" in material_comment or "急落" in material_comment or "不祥事" in material_comment else "#69f0ae" if "好決算" in material_comment or "還元" in material_comment or "急騰" in material_comment else "#90caf9"
                 material_html = f"<span style='color:{mc_color};font-size:0.75rem;font-weight:bold;margin-right:6px;'>{material_comment}</span>"
 
+            _theme_vol_div = ("<div style='margin-top:2px;'>" + theme_badges_vol + "</div>") if theme_badges_vol else ""
             st.markdown(
                 f"<div style='background:#1a1a2e;padding:10px 14px;border-radius:8px;"
                 f"margin-bottom:4px;border-left:5px solid {ratio_color};'>"
@@ -6947,7 +6948,7 @@ with tab9:
                 f"</div>"
                 # 下段: 売り/買い判定 + 材料コメント + セリクラ/バイクラ + テーマ
                 f"<div style='margin-top:4px;'>{signal_badge} {material_html}{climax_badge}</div>"
-                + (f"<div style='margin-top:2px;'>{theme_badges_vol}</div>" if theme_badges_vol else "")
+                + _theme_vol_div
                 + f"</div>",
                 unsafe_allow_html=True
             )
@@ -9068,6 +9069,7 @@ def _wl_fetch_fundamental(codes_tuple):
         cached = _edb_load(code)
         if cached is not None:
             return cached
+<<<<<<< Updated upstream
         if not _EDINETDB_API_KEY:
             return None
         # キャッシュになければ edinetdb.jp REST API から取得
@@ -9113,6 +9115,54 @@ def _wl_fetch_fundamental(codes_tuple):
             if ratios:
                 data["ratios"] = ratios if isinstance(ratios, list) else ratios.get("data", ratios.get("ratios", []))
 
+=======
+        # APIキー取得
+        api_key = os.environ.get("EDINETDB_API_KEY", "")
+        headers = {"User-Agent": "Mozilla/5.0"}
+        if api_key:
+            headers["X-API-Key"] = api_key
+        try:
+            # Step1: 証券コード → EDINETコード変換
+            search_url = f"https://edinetdb.jp/v1/search"
+            sr = requests.get(search_url, params={"query": str(code), "type": "securities_code"}, headers=headers, timeout=15)
+            edinet_code = None
+            if sr.status_code == 200:
+                sdata = sr.json()
+                results = sdata.get("results") or sdata.get("companies") or (sdata if isinstance(sdata, list) else [])
+                for item in results:
+                    sc = str(item.get("securities_code", "") or item.get("securitiesCode", ""))
+                    if sc.startswith(str(code)):
+                        edinet_code = item.get("edinet_code") or item.get("edinetCode")
+                        break
+            if not edinet_code:
+                return None
+            # Step2: 企業詳細・財務時系列・指標を並列取得
+            import concurrent.futures
+            def _get(url, params=None):
+                try:
+                    r = requests.get(url, params=params, headers=headers, timeout=15)
+                    return r.json() if r.status_code == 200 else None
+                except Exception:
+                    return None
+            base = f"https://edinetdb.jp/v1/companies/{edinet_code}"
+            with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
+                f_detail   = ex.submit(_get, base)
+                f_financials = ex.submit(_get, f"{base}/financials")
+                f_ratios   = ex.submit(_get, f"{base}/ratios")
+            detail     = f_detail.result() or {}
+            financials = f_financials.result()
+            ratios     = f_ratios.result()
+            # レスポンスを統合
+            data = dict(detail)
+            if isinstance(financials, list):
+                data["financials"] = financials
+            elif isinstance(financials, dict):
+                data["financials"] = financials.get("financials") or financials.get("data") or []
+            if isinstance(ratios, list):
+                data["ratios"] = ratios
+            elif isinstance(ratios, dict):
+                data["ratios"] = ratios.get("ratios") or ratios.get("data") or []
+>>>>>>> Stashed changes
             if data:
                 _edb_save(code, data)
                 return data
@@ -9432,18 +9482,25 @@ def _wl_fetch_fundamental(codes_tuple):
             yf_res["yutai_desc"] = yutai_desc
             return code, yf_res
 
+<<<<<<< Updated upstream
     with ThreadPoolExecutor(max_workers=min(len(codes), 10)) as pool:
+=======
+    import time
+    with ThreadPoolExecutor(max_workers=min(len(codes), 5)) as pool:
+>>>>>>> Stashed changes
         futs = {pool.submit(_get_fund, c): c for c in codes}
-        for fut in as_completed(futs):
+        for i, fut in enumerate(as_completed(futs)):
             try:
                 code, res = fut.result()
                 results[code] = res
             except Exception:
                 pass
+            if (i + 1) % 5 == 0:
+                time.sleep(1)
     return results
 
 
-@st.cache_data(ttl=300, show_spinner=False)
+@st.cache_data(ttl=1800, show_spinner=False)
 def _wl_fetch_prices(codes_tuple):
     """ウォッチリスト用: 株価＋テクニカル＋指数相関（5分キャッシュ）— 一括取得で高速化"""
     from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -9749,14 +9806,21 @@ def _wl_fetch_prices(codes_tuple):
 
         return code, res
 
+<<<<<<< Updated upstream
     with ThreadPoolExecutor(max_workers=min(len(codes), 10)) as pool:
+=======
+    import time
+    with ThreadPoolExecutor(max_workers=min(len(codes), 5)) as pool:
+>>>>>>> Stashed changes
         futs = {pool.submit(_get_price, c): c for c in codes}
-        for fut in as_completed(futs):
+        for i, fut in enumerate(as_completed(futs)):
             try:
                 code, res = fut.result()
                 results[code] = res
             except Exception:
                 pass
+            if (i + 1) % 5 == 0:
+                time.sleep(1)
     return results
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -11493,6 +11557,134 @@ with tab14:
                          "決算資料": st.column_config.LinkColumn("決算資料", display_text="📄開く"),
                      },
                      height=min(len(tbl_rows)*35+40, 800))
+
+        # --- バリュエーション比較 ---
+        st.markdown("### 📊 バリュエーション比較")
+        val_rows = []
+        for e in evaluated:
+            pdf = e.get("pdf_data") or {}
+            code_val = e.get("code", "")
+            name_val = e.get("name", "")
+
+            # PER
+            per_raw = pdf.get("per", "")
+            try:
+                per_v = float(per_raw) if per_raw and per_raw not in ("－", "") else None
+            except Exception:
+                per_v = None
+
+            # PBR
+            pbr_raw = pdf.get("pbr", "")
+            try:
+                pbr_v = float(pbr_raw) if pbr_raw and pbr_raw not in ("－", "") else None
+            except Exception:
+                pbr_v = None
+
+            # 配当利回り
+            dy_raw = pdf.get("div_yield", "")
+            try:
+                dy_v = float(dy_raw) if dy_raw and dy_raw not in ("－", "") else None
+            except Exception:
+                dy_v = None
+
+            # EPS成長率（営業利益前年比で代替）
+            oi_yoy_raw = pdf.get("oi_yoy")
+            try:
+                oi_yoy_v = float(oi_yoy_raw) if oi_yoy_raw is not None else None
+            except Exception:
+                oi_yoy_v = None
+
+            # 売上成長率
+            rev_yoy_raw = pdf.get("revenue_yoy")
+            try:
+                rev_yoy_v = float(rev_yoy_raw) if rev_yoy_raw is not None else None
+            except Exception:
+                rev_yoy_v = None
+
+            # グレアム指数 = sqrt(PER * PBR) ≤ 22.5 が割安の目安
+            graham = None
+            if per_v and pbr_v and per_v > 0 and pbr_v > 0:
+                import math
+                graham = round(math.sqrt(per_v * pbr_v), 2)
+
+            # PEGレシオ = PER / EPS成長率(%)
+            peg = None
+            if per_v and oi_yoy_v and oi_yoy_v > 0:
+                peg = round(per_v / oi_yoy_v, 2)
+
+            # ROE = 純利益成長率から推定（pdf_dataにROEがあれば使用）
+            roe_v = pdf.get("roe") or pdf.get("ROE")
+            try:
+                roe_v = float(roe_v) if roe_v else None
+            except Exception:
+                roe_v = None
+
+            # 来期見通し
+            guidance = pdf.get("guidance_label", "") or ""
+            fc_oi = pdf.get("fc_oi_chg")
+            try:
+                fc_oi_v = float(fc_oi) if fc_oi is not None else None
+            except Exception:
+                fc_oi_v = None
+
+            # グレアム判定
+            graham_judge = ""
+            if graham is not None:
+                if graham <= 15:
+                    graham_judge = "��割安"
+                elif graham <= 22.5:
+                    graham_judge = "🟡適正"
+                else:
+                    graham_judge = "🔴割高"
+
+            # PEG判定
+            peg_judge = ""
+            if peg is not None:
+                if peg < 1.0:
+                    peg_judge = "🟢割安"
+                elif peg < 2.0:
+                    peg_judge = "🟡適正"
+                else:
+                    peg_judge = "🔴割高"
+
+            val_rows.append({
+                "コード": code_val,
+                "銘柄名": name_val,
+                "PER(倍)": f"{per_v:.1f}" if per_v else "—",
+                "PBR(倍)": f"{pbr_v:.2f}" if pbr_v else "—",
+                "グレアム指数": f"{graham:.1f} {graham_judge}" if graham else "—",
+                "PEGレシオ": f"{peg:.2f} {peg_judge}" if peg else "—",
+                "ROE(%)": f"{roe_v:.1f}" if roe_v else "—",
+                "配当利回り(%)": f"{dy_v:.2f}" if dy_v else "—",
+                "売上成長率(%)": f"{rev_yoy_v:+.1f}" if rev_yoy_v is not None else "—",
+                "営利成長率(%)": f"{oi_yoy_v:+.1f}" if oi_yoy_v is not None else "—",
+                "来期見通し営利(%)": f"{fc_oi_v:+.1f}" if fc_oi_v is not None else "—",
+                "来期ガイダンス": guidance,
+            })
+
+        if val_rows:
+            df_val = pd.DataFrame(val_rows)
+            st.dataframe(df_val, use_container_width=True, hide_index=True,
+                         height=min(len(val_rows)*35+40, 600))
+            # サマリー統計
+            with st.expander("📈 バリュエーション統計サマリー"):
+                import math as _math
+                per_vals = [float(r["PER(倍)"]) for r in val_rows if r["PER(倍)"] != "—"]
+                dy_vals  = [float(r["配当利回り(%)"]) for r in val_rows if r["配当利回り(%)"] != "—"]
+                oi_vals  = [float(r["営利成長率(%)"]) for r in val_rows if r["営利成長率(%)"] != "—"]
+                col1, col2, col3, col4 = st.columns(4)
+                with col1:
+                    if per_vals:
+                        st.metric("PER中央値", f"{sorted(per_vals)[len(per_vals)//2]:.1f}倍")
+                with col2:
+                    if dy_vals:
+                        st.metric("平均配当利回り", f"{sum(dy_vals)/len(dy_vals):.2f}%")
+                with col3:
+                    if oi_vals:
+                        st.metric("営利成長率中央値", f"{sorted(oi_vals)[len(oi_vals)//2]:+.1f}%")
+                with col4:
+                    graham_vals = [r["グレアム指数"] for r in val_rows if "割安" in r["グレアム指数"]]
+                    st.metric("グレアム割安銘柄数", f"{len(graham_vals)}社")
 
         # 要注意決算
         bad = [e for e in evaluated if e.get("score", 3) <= 2]
